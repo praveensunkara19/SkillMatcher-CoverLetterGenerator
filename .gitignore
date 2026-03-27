@@ -1,5 +1,3 @@
-# .gitattributes
-
 # Python cache
 __pycache__/
 *.py[cod]
@@ -14,5 +12,14 @@ myenv/
 # Environment files
 .env
 
+docker-compose.prod.yml
+/data
+
 # System files
 .DS_Store
+
+# User config (contains personal data)
+config.yml
+
+# Resource files (contain personal CV data)
+resources/

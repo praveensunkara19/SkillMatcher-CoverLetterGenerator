@@ -2,112 +2,223 @@
 
 import os
 import streamlit as st
-from streamlit_pdf_viewer import pdf_viewer
 import streamlit.components.v1 as components
-import tempfile
+import pathlib
 
 from chains import Chain
-from utils import clean_text, pdf_text_extractor, text_fields, text_to_pdf_bytes
+from utils import clean_text, text_to_pdf_bytes
 from langchain_community.document_loaders import WebBaseLoader
+from profile_data import get_profile, get_details
+from config_loader import get_app_config, get_personal
 
-# ✅ Set USER_AGENT to avoid warning
+# Set USER_AGENT to avoid warning
 if not os.environ.get("USER_AGENT"):
     os.environ["USER_AGENT"] = "SkillMatcherBot/1.0 (+https://yourprojectsite.com)"
 
-
 def create_streamlit_app(llm):
-    st.set_page_config(layout="wide", page_title="Skills Matcher and Cover Letter Generator", page_icon="📑")
-    st.title("📄 Skill Matcher and Cover Letter Generator")
+    app_cfg = get_app_config()
+    personal = get_personal()
 
-    url_input = st.text_input("Enter Job URL:", value="https://www.amazon.jobs/en/jobs/2890079/software-dev-engineer-i-amazon-university-talent-acquisition")
-    if not url_input:
-        st.warning("Please enter a job posting URL.")
+    st.set_page_config(layout="wide", page_title=app_cfg.get("title", "Skills Matcher"), page_icon="📑")
+    st.title(f"📄 {app_cfg.get('title', 'Skill Matcher and Cover Letter Generator')}")
+    st.caption(app_cfg.get("caption", "Powered by Your Profile Data"))
 
-    col1, col2 = st.columns([4, 1])
+    # Select Input Method
+    input_method = st.radio("Choose Job Description Input Method:", ("Job URL", "Paste Job Text"))
 
-    with col1:
-        pdf_file = st.file_uploader("Upload Resume (PDF)", type=('pdf'))
+    url_input = ""
+    text_input = ""
 
-    # Initialize session state for PDF viewer toggle
-    if 'show_pdf' not in st.session_state:
-        st.session_state['show_pdf'] = False
+    if input_method == "Job URL":
+        url_input = st.text_input(
+            "Enter Job URL:",
+            value=app_cfg.get("default_job_url", ""),
+        )
+        if not url_input:
+             st.warning("Please enter a job posting URL.")
+    else:
+        text_input = st.text_area("Paste Job Description:", height=200, placeholder="Paste the full job description here...")
+        if not text_input:
+            st.warning("Please paste the job description.")
 
-    with col2:
-        if st.button("View PDF"):
-            st.session_state['show_pdf'] = True
-        if st.button("Close PDF"):
-            st.session_state['show_pdf'] = False
+    # Custom prompt textarea
+    st.text_area(
+        "Additional Instructions (Optional):",
+        key="custom_prompt",
+        height=100,
+        placeholder="Add any specific instructions or context you'd like included in the cover letter, e.g. 'Emphasize my leadership experience' or 'Mention I'm relocating to Sydney'..."
+    )
 
-    # ✅ View uploaded PDF if toggled
-    if st.session_state['show_pdf'] and pdf_file is not None:
-        with tempfile.NamedTemporaryFile(delete=False, suffix=".pdf") as tmp_file:
-            tmp_file.write(pdf_file.read())
-            tmp_file_path = tmp_file.name
+    st.divider()
 
-        st.subheader("📑 Uploaded Resume Preview")
-        try:
-            html_code = pdf_viewer(input=tmp_file_path, width=700)
-            if html_code:
-                components.html(html_code, height=600, scrolling=True)
-        except Exception as e:
-            st.error(f"Error rendering PDF: {e}")
+    # Auto-Fill Helper Section (Always Visible)
+    st.subheader("📋 Auto-Fill Helper (Quick Copy)")
+    st.caption("Use these details to quickly fill out job application forms.")
 
-    submit_button = st.button("Check Match")
-    output = None
+    # Load structured details directly from profile_data
+    info = get_details()
+    st.session_state['candidate_info'] = info  # Store for cover letter use if needed
 
-    # ✅ Check Match button logic
-    if submit_button and pdf_file is not None:
-        try:
-            loader = WebBaseLoader([url_input])
-            data = loader.load()
-            cleaned_text = clean_text(data[0].page_content)
-            jobs = llm.extract_jobs(cleaned_text)
+    # Display fields in a grid
 
-            with tempfile.NamedTemporaryFile(delete=False, suffix=".pdf") as tmp_file:
-                tmp_file.write(pdf_file.read())
-                resume_content = pdf_text_extractor(tmp_file.name)
+    # Personal Details
+    st.markdown("##### Personal Details")
+    c1, c2, c3 = st.columns(3)
+    with c1:
+        st.text("First Name")
+        st.code(info["Personal"]["First Name"], language=None)
+    with c2:
+        st.text("Last Name")
+        st.code(info["Personal"]["Last Name"], language=None)
+    with c3:
+        st.text("Full Name")
+        st.code(info["Personal"]["Full Name"], language=None)
 
-            match = llm.write_match(jobs, resume_content)
-            output = text_fields(match)
+    c4, c5, c6 = st.columns(3)
+    with c4:
+        st.text("Email")
+        st.code(info["Personal"]["Email"], language=None)
+    with c5:
+        st.text("Phone")
+        st.code(info["Personal"]["Phone"], language=None)
+    with c6:
+        st.text("Location")
+        st.code(info["Personal"]["Location"], language=None)
 
-            # ✅ Save to session_state for cover letter generation
-            st.session_state['jobs'] = jobs
-            st.session_state['resume_content'] = resume_content
+    # Links
+    st.markdown("##### Links")
+    l1, l2, l3 = st.columns(3)
+    with l1:
+        st.text("LinkedIn")
+        st.code(info["Links"]["LinkedIn"], language=None)
+    with l2:
+        st.text("Portfolio")
+        st.code(info["Links"]["Portfolio"], language=None)
+    with l3:
+        st.text("GitHub")
+        st.code(info["Links"]["GitHub"], language=None)
 
-        except Exception as e:
-            st.error(f"An error occurred: {e}")
+    # Education & Experience
+    st.markdown("##### Education & Experience")
+    e1, e2 = st.columns(2)
+    with e1:
+        st.text("University")
+        st.code(info["Education"]["University"], language=None)
+        st.text("Degree")
+        st.code(info["Education"]["Degree"], language=None)
+        st.text("Graduation")
+        st.code(info["Education"]["Graduation"], language=None)
+    with e2:
+        st.text("Current Role")
+        st.code(info["Experience"]["Current Role"], language=None)
+        st.text("Current Company")
+        st.code(info["Experience"]["Current Company"], language=None)
+        st.text("Key Tech Stack")
+        st.code(info["Experience"]["Key Tech Stack"], language=None)
 
-    # ✅ Display matching results if output available
-    if output:
-        st.text_area("Job Matching Score:", value=output.get('match_score', 'N/A'), height=100)
-        col3, col4 = st.columns(2)
+    # Long Text
+    st.markdown("##### Summaries")
+    st.text("Experience Summary")
+    st.code(info["Experience"]["Summary"], language=None)
 
-        with col3:
-            st.text_area("Job Required Skills:", value="\n".join(output.get('required_skills', [])), height=200)
-        with col4:
-            st.text_area("Your Skills:", value="\n".join(output.get('your_skills', [])), height=200)
 
-        st.text_area("Matching Skills:", value="\n".join(output.get('matching_skills', [])), height=150)
-        st.text_area("Focus/Improve Skills:", value="\n".join(output.get('focus_skills', [])), height=150)
+    # Divider
+    st.divider()
 
-    # ✅ Cover letter generation
+    # Cover letter generation
     if st.button("Generate Cover Letter"):
-        if 'jobs' in st.session_state and 'resume_content' in st.session_state:
-            try:
-                cover_letter_text = llm.cover_letter(st.session_state['jobs'], st.session_state['resume_content'])
-                st.session_state['cover_letter_text'] = cover_letter_text
-            except Exception as e:
-                st.error(f"An error occurred while generating cover letter: {e}")
-        else:
-            st.warning("Please run 'Check Match' first to load job description and resume.")
+        try:
+            # 1. Extract job description from input
+            cleaned_text = ""
+            if input_method == "Job URL":
+                if url_input:
+                    loader = WebBaseLoader([url_input])
+                    data = loader.load()
+                    cleaned_text = clean_text(data[0].page_content)
+                else:
+                    st.error("Please enter a URL.")
+            else:
+                if text_input:
+                    cleaned_text = clean_text(text_input)
+                else:
+                    st.error("Please paste the job description.")
 
-    # ✅ Display and download cover letter if available in session state
+            if cleaned_text:
+                with st.spinner("Extracting Job Details & Generating Cover Letter..."):
+                    jobs = llm.extract_jobs(cleaned_text)
+                    resume_content = get_profile()
+
+                    # Store for PDF download use
+                    st.session_state['jobs'] = jobs
+                    st.session_state['resume_content'] = resume_content
+
+                    # 2. Ensure we have candidate info for the header/footer
+                    if 'candidate_info' not in st.session_state or not st.session_state['candidate_info']:
+                        st.session_state['candidate_info'] = get_details()
+
+                    info = st.session_state.get('candidate_info', {})
+
+                    full_name = info.get("Personal", {}).get("Full Name", personal.get("full_name", "Candidate"))
+                    phone = info.get("Personal", {}).get("Phone", "")
+                    email = info.get("Personal", {}).get("Email", "")
+                    linkedin = info.get("Links", {}).get("LinkedIn", "")
+                    portfolio = info.get("Links", {}).get("Portfolio", "")
+
+                    contact_parts = [p for p in [phone, email, linkedin, portfolio] if p]
+                    contact_line = " | ".join(contact_parts)
+
+                    # 3. Get Company Name
+                    company_name = "Hiring Manager"
+                    if isinstance(jobs, list) and len(jobs) > 0:
+                        company_name = jobs[0].get('company', 'Hiring Manager')
+                    elif isinstance(jobs, dict):
+                        company_name = jobs.get('company', 'Hiring Manager')
+
+                    # 4. Construct Header
+                    import datetime
+                    date_str = datetime.date.today().strftime("%B %d, %Y")
+                    header = f"{full_name}\n{contact_line}\n\n{date_str}\n\nHiring Manager\n{company_name}\n\n"
+
+                    # 5. Generate Body (with optional custom prompt)
+                    custom_prompt = st.session_state.get('custom_prompt', '')
+                    body = llm.cover_letter(jobs, resume_content, custom_prompt=custom_prompt)
+
+                    # 6. Construct Footer & Combine
+                    footer = f"\n\nSincerely,\n\n{full_name}"
+                    final_cover_letter = header + body + footer
+
+                    st.session_state['cover_letter_text'] = final_cover_letter
+        except Exception as e:
+            st.error(f"An error occurred while generating cover letter: {e}")
+
+    # Display and download cover letter if available in session state
     if 'cover_letter_text' in st.session_state:
         st.text_area("Generated Cover Letter:", st.session_state['cover_letter_text'], height=500)
 
+        # Determine filename based on company name
+        company_name = "Company"
+        jobs_data = st.session_state.get('jobs', [])
+
+        if isinstance(jobs_data, list) and len(jobs_data) > 0:
+            company_name = jobs_data[0].get('company', 'Company')
+        elif isinstance(jobs_data, dict):
+            company_name = jobs_data.get('company', 'Company')
+
+        # Sanitize filename
+        safe_company_name = "".join([c for c in company_name if c.isalnum() or c in (' ', '-', '_')]).strip().replace(' ', '_')
+        if not safe_company_name:
+            safe_company_name = "Company"
+
+        pdf_filename = f"cover_letter_{safe_company_name}.pdf"
+
         if st.button("Download as PDF"):
             pdf_bytes = text_to_pdf_bytes(st.session_state['cover_letter_text'])
-            st.download_button("📥 Click to Download PDF", data=pdf_bytes, file_name="cover_letter.pdf", mime="application/pdf")
+            st.download_button(
+                f"📥 Click to Download PDF ({pdf_filename})",
+                data=pdf_bytes,
+                file_name=pdf_filename,
+                mime="application/pdf"
+            )
 
 
 if __name__ == "__main__":
